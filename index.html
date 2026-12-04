@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="zh-HK" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>AI 資源監看</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#090c13;--bg1:#18223d;--bg2:#2a1740;--card:rgba(255,255,255,.055);--card2:rgba(255,255,255,.035);--bd:rgba(255,255,255,.10);--tx:#e9edf6;--mu:#8c97ab;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171;--acc:#60a5fa;--trk:rgba(255,255,255,.09);--shadow:0 10px 34px rgba(0,0,0,.30);--r:18px}
+html[data-theme=light]{--bg:#eef1f7;--bg1:#dbe6ff;--bg2:#f1ddff;--card:rgba(255,255,255,.72);--card2:rgba(255,255,255,.55);--bd:rgba(20,30,60,.10);--tx:#161b2a;--mu:#64708a;--ok:#16a34a;--warn:#d97706;--bad:#dc2626;--acc:#2563eb;--trk:rgba(20,30,60,.09);--shadow:0 10px 30px rgba(40,60,110,.12)}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:radial-gradient(1100px 650px at 12% -8%,var(--bg1) 0,transparent 62%),radial-gradient(900px 600px at 105% 0,var(--bg2) 0,transparent 58%),var(--bg);background-attachment:fixed;color:var(--tx);font:14px/1.45 "Segoe UI Variable","Segoe UI","Microsoft JhengHei UI","Microsoft JhengHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+/* header */
+header{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;padding:12px 24px;flex-wrap:wrap;backdrop-filter:blur(18px) saturate(1.3);-webkit-backdrop-filter:blur(18px) saturate(1.3);background:color-mix(in srgb,var(--bg) 62%,transparent);border-bottom:1px solid var(--bd)}
+.logo{width:30px;height:30px;flex:none}
+h1{font-size:18px;margin:0;font-weight:680;letter-spacing:.3px;white-space:nowrap}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mu)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);animation:pulse 2s infinite;flex:none}
+.dot.off{background:var(--bad);animation:none;box-shadow:0 0 8px var(--bad)}
+.dot.pause{background:var(--warn);animation:none}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 60%,transparent)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-left:6px}
+.chip{display:flex;flex-direction:column;padding:4px 12px;border-radius:12px;background:var(--card2);border:1px solid var(--bd);min-width:92px}
+.chip small{font-size:10.5px;color:var(--mu);letter-spacing:.4px}
+.chip b{font-size:14px;font-weight:650;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tools{margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.btn{background:var(--card2);border:1px solid var(--bd);border-radius:10px;padding:5px 11px;cursor:pointer;font-size:12.5px;line-height:1.3;transition:background .15s,transform .1s;white-space:nowrap}
+.btn:hover{background:var(--card)}.btn:active{transform:scale(.96)}
+.btn.on{background:color-mix(in srgb,var(--acc) 22%,transparent);border-color:color-mix(in srgb,var(--acc) 55%,transparent)}
+.seg{display:inline-flex;border:1px solid var(--bd);border-radius:10px;overflow:hidden;background:var(--card2)}
+.seg button{background:none;border:0;padding:5px 10px;cursor:pointer;font-size:12.5px;color:var(--mu)}
+.seg button.on{background:color-mix(in srgb,var(--acc) 24%,transparent);color:var(--tx)}
+/* layout */
+main{padding:14px 24px 30px;display:flex;flex-direction:column;gap:16px;max-width:1700px;margin:0 auto}
+h2{font-size:12px;color:var(--mu);font-weight:650;letter-spacing:1.4px;margin:8px 0 -4px;display:flex;align-items:center;gap:10px}
+h2 .n{font-weight:500;letter-spacing:0;background:var(--card2);border:1px solid var(--bd);border-radius:99px;padding:0 8px;font-size:11px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:16px}
+.card{position:relative;background:var(--card);border:1px solid var(--bd);border-radius:var(--r);padding:16px 18px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:var(--shadow);animation:in .35s ease both}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#alerts{display:flex;flex-direction:column;gap:8px}#alerts:empty{display:none}
+.alert{display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:14px;background:color-mix(in srgb,var(--bad) 14%,transparent);border:1px solid color-mix(in srgb,var(--bad) 45%,transparent);font-size:13px}
+.alert.w{background:color-mix(in srgb,var(--warn) 14%,transparent);border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
+/* gpu */
+.gh{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.gname{font-weight:680;font-size:15.5px}
+.tag{font-size:11px;padding:2px 9px;border-radius:99px;background:var(--trk);color:var(--mu);white-space:nowrap}
+.tag.nv{color:#7bd23a;background:rgba(118,185,0,.15)}.tag.amd{color:#ff7d6e;background:rgba(237,28,36,.14)}
+html[data-theme=light] .tag.nv{color:#3f7d00}html[data-theme=light] .tag.amd{color:#c4261d}
+.gbody{display:flex;gap:18px;align-items:center}
+.donut{position:relative;width:132px;height:132px;flex:none}
+.donut svg{display:block;transform:rotate(-90deg)}
+.donut .c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.25}
+.donut .c b{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}.donut .c span{font-size:11px;color:var(--mu)}
+.stats{flex:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;min-width:0}
+.st small{display:flex;justify-content:space-between;color:var(--mu);font-size:11px}
+.st b{font-size:15px;font-weight:620;white-space:nowrap;font-variant-numeric:tabular-nums}
+.m{height:4px;border-radius:3px;background:var(--trk);margin-top:4px;overflow:hidden}.m i{display:block;height:100%;border-radius:3px;transition:width .6s ease,background .3s}
+.bar{height:13px;border-radius:8px;background:var(--trk);overflow:hidden;display:flex;margin:14px 0 7px}
+.bar i{display:block;height:100%;transition:width .6s ease;min-width:0}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mu);min-height:18px}
+.legend span{display:inline-flex;align-items:center;gap:6px}.legend em{width:9px;height:9px;border-radius:3px;display:inline-block}
+canvas{display:block;width:100%;height:136px;margin-top:10px;border-radius:10px;cursor:crosshair}
+canvas.sm{height:42px;margin-top:6px;cursor:default}
+.note{font-size:11px;color:var(--mu);margin-top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+/* engine */
+.card.e::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;border-radius:var(--r) var(--r) 0 0;background:var(--c)}
+.eh{display:flex;align-items:center;gap:10px}
+.ico{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;font-weight:750;font-size:14px;color:#fff;background:linear-gradient(135deg,var(--c),color-mix(in srgb,var(--c) 55%,#000));flex:none;box-shadow:0 4px 14px color-mix(in srgb,var(--c) 40%,transparent)}
+.et{min-width:0;flex:1}.ename{font-weight:680;font-size:15px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.model{font-size:13.5px;color:var(--tx);margin:12px 0 8px;word-break:break-all;font-weight:560}
+.model.na{color:var(--mu);font-style:italic;font-weight:400}
+.badge{font-size:11px;padding:2px 10px;border-radius:99px;display:inline-flex;align-items:center;gap:6px}
+.badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.b-run{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}.b-run::before{animation:blink 1s infinite}
+.b-idle{background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--warn)}
+@keyframes blink{50%{opacity:.25}}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.pills:empty{display:none}
+.pill{font-size:11.5px;padding:2px 9px;border-radius:8px;background:var(--trk);color:var(--tx)}.pill small{color:var(--mu);margin-right:4px}
+.row{display:grid;grid-template-columns:118px 1fr 112px;align-items:center;gap:10px;font-size:12px;margin:6px 0}
+.row.z{opacity:.35}
+.row .t{height:8px;border-radius:5px;background:var(--trk);overflow:hidden}.row .t i{display:block;height:100%;border-radius:5px;transition:width .6s ease}
+.row .v{text-align:right;font-variant-numeric:tabular-nums}.row .v small{color:var(--mu)}
+.row .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mu)}
+.meta{display:flex;flex-wrap:wrap;gap:3px 14px;font-size:11.5px;color:var(--mu);margin-top:10px}.meta b{color:var(--tx);font-weight:500}
+.cmd{margin-top:8px;font:11px/1.5 Consolas,monospace;color:var(--mu);background:var(--trk);padding:8px 10px;border-radius:8px;word-break:break-all}
+.lnk{cursor:pointer;color:var(--acc);font-size:11.5px;margin-left:auto}
+.idle{display:flex;flex-wrap:wrap;gap:8px}
+.ichip{display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:12px;background:var(--card2);border:1px solid var(--bd);font-size:12.5px}
+.ichip small{color:var(--mu)}.ichip .d{width:7px;height:7px;border-radius:50%;background:var(--mu);flex:none}
+.empty{color:var(--mu);padding:22px;text-align:center;border:1px dashed var(--bd);border-radius:var(--r);font-size:13px}
+/* tables */
+.tbl{padding:8px 16px}
+.orow{display:grid;grid-template-columns:minmax(130px,1.1fr) 48px minmax(0,2fr);gap:12px;align-items:center;font-size:12.5px;padding:7px 0;border-bottom:1px solid var(--bd)}
+.orow:last-child{border:0}.orow .t{height:6px;border-radius:4px;background:var(--trk);overflow:hidden;margin-top:4px}.orow .t i{display:block;height:100%;background:#64748b;border-radius:4px;transition:width .6s}
+input[type=search]{background:var(--card2);border:1px solid var(--bd);border-radius:10px;padding:5px 11px;font-size:12.5px;width:190px;outline:none}
+input[type=search]:focus{border-color:var(--acc)}
+.ev{display:grid;grid-template-columns:70px 18px 1fr;gap:8px;font-size:12.5px;padding:5px 0}
+.ev time{color:var(--mu);font-variant-numeric:tabular-nums}
+footer{color:var(--mu);font-size:11.5px;display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between;padding-top:4px}
+kbd{background:var(--trk);border-radius:5px;padding:0 6px;font:11px Consolas,monospace}
+body.compact .card{padding:11px 14px}body.compact canvas{height:96px}body.compact canvas.sm{height:34px}body.compact .donut{width:104px;height:104px}body.compact .donut svg{width:104px;height:104px}body.compact .donut .c b{font-size:19px}body.compact main{gap:10px}
+@media(max-width:820px){.gbody{flex-direction:column;align-items:flex-start}.chips{display:none}header{padding:10px 14px}main{padding:10px 14px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <svg class="logo" viewBox="0 0 32 32"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#c084fc"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="9" fill="url(#lg)"/><path d="M6 21l5-6 4 4 5-9 6 8" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <h1>AI 資源監看</h1>
+  <span class="live"><span id="dot" class="dot off"></span><span id="livet">連線中…</span></span>
+  <div class="chips" id="chips"></div>
+  <div class="tools">
+    <div class="seg" id="range"><button data-r="60">1 分</button><button data-r="300">5 分</button><button data-r="900">15 分</button></div>
+    <button class="btn" id="bpause" title="空白鍵">暫停</button>
+    <button class="btn" id="bcompact" title="C">精簡</button>
+    <button class="btn" id="btheme" title="T">主題</button>
+    <button class="btn" id="bcsv">匯出 CSV</button>
+  </div>
+</header>
+<main>
+  <div id="alerts"></div>
+  <h2>GPU</h2>
+  <div class="grid" id="gpus"></div>
+  <h2>AI 引擎與模型 <span class="n" id="neng"></span></h2>
+  <div class="grid" id="engines"></div>
+  <div class="idle" id="idle"></div>
+  <h2><span>其他佔用 GPU 的程式</span><button class="btn" id="tog">展開</button><input type="search" id="q" placeholder="搜尋程式…" style="display:none"></h2>
+  <div class="card tbl" id="others" style="display:none"></div>
+  <h2><span>活動記錄</span><button class="btn" id="togev">展開</button></h2>
+  <div class="card tbl" id="events" style="display:none"></div>
+  <footer><span id="foot"></span><span><kbd>空白鍵</kbd> 暫停　<kbd>T</kbd> 主題　<kbd>C</kbd> 精簡　<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 時間範圍</span></footer>
+</main>
+<script>
+"use strict";
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const PAL=["#60a5fa","#f472b6","#34d399","#fbbf24","#a78bfa","#fb923c","#22d3ee","#f87171","#a3e635","#e879f9"];
+const store={get(k,d){try{const v=localStorage.getItem("aimon."+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("aimon."+k,JSON.stringify(v))}catch(e){}}};
+const S={hist:[],labels:{},last:null,gpus:[],data:null,range:store.get("range",300),theme:store.get("theme","dark"),compact:store.get("compact",false),
+  showOthers:store.get("others",false),showEv:store.get("ev",false),paused:false,open:new Set(),hover:null,q:"",fails:0,colors:{},dismissed:new Set()};
+
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function fb(n){n=+n||0;if(n<0)n=0;if(n>=2**30)return (n/2**30).toFixed(n>=10*2**30?1:2)+" GB";if(n>=2**20)return Math.round(n/2**20)+" MB";if(n>=1024)return Math.round(n/1024)+" KB";return Math.round(n)+" B"}
+const colorOf=k=>S.colors[k]||(S.colors[k]=PAL[Object.keys(S.colors).length%PAL.length]);
+const pct=(a,b)=>b?Math.max(0,Math.min(100,a/b*100)):0;
+const ctxs=n=>n>=1024?(n/1024).toFixed(n%1024?1:0)+"K":String(n);
+function dur(s){s=Math.max(0,Math.floor(s));const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d}日 ${h}時`:h?`${h}時 ${m}分`:m?`${m}分 ${s%60}秒`:`${s}秒`}
+const tm=t=>new Date(t*1000).toLocaleTimeString("zh-HK",{hour12:false});
+const short=n=>String(n).replace(/^(NVIDIA GeForce |NVIDIA |AMD )/,"");
+const initials=n=>({"llama.cpp":"Ll","Ollama":"Ol","LM Studio":"LM","ComfyUI":"Cu","AMD AI Chat":"AM","KoboldCpp":"Ko","vLLM":"vL","SD WebUI":"SD"}[n]||n.slice(0,2));
+const lvl=p=>p>=92?"var(--bad)":p>=78?"var(--warn)":"var(--acc)";
+const tcol=t=>t>=85?"var(--bad)":t>=75?"var(--warn)":"var(--ok)";
+const engLabel=e=>e.model?`${e.engine} · ${e.model}`:e.engine;
+
+/* 以 data-k 配對的 DOM morph：只改屬性/文字，保留 CSS 過渡；canvas 內容不動 */
+function morph(a,b){
+  if(a.nodeType!==b.nodeType||a.nodeName!==b.nodeName){a.replaceWith(b.cloneNode(true));return}
+  if(a.nodeType===3){if(a.data!==b.data)a.data=b.data;return}
+  if(a.nodeName==="CANVAS"){for(const at of b.attributes)if(a.getAttribute(at.name)!==at.value)a.setAttribute(at.name,at.value);return}
+  for(const at of [...a.attributes])if(!b.hasAttribute(at.name))a.removeAttribute(at.name);
+  for(const at of b.attributes)if(a.getAttribute(at.name)!==at.value)a.setAttribute(at.name,at.value);
+  const old=[...a.childNodes],nw=[...b.childNodes],map=new Map();
+  old.forEach(n=>{if(n.nodeType===1&&n.dataset.k)map.set(n.dataset.k,n)});
+  nw.forEach((n,i)=>{
+    const keyed=n.nodeType===1&&n.dataset.k;
+    let m=keyed?map.get(n.dataset.k):old[i];
+    if(m&&!keyed&&m.nodeType===1&&m.dataset.k)m=null;
+    if(m){if(a.childNodes[i]!==m)a.insertBefore(m,a.childNodes[i]||null);morph(m,n)}
+    else a.insertBefore(n.cloneNode(true),a.childNodes[i]||null);
+  });
+  while(a.childNodes.length>nw.length)a.lastChild.remove();
+}
+function put(el,html){const t=document.createElement(el.nodeName);for(const at of el.attributes)t.setAttribute(at.name,at.value);t.innerHTML=html;morph(el,t)}
+
+/* ── 元件 ── */
+function donut(id,p,c){
+  const r=55,L=2*Math.PI*r,d=Math.max(0,Math.min(100,p))/100*L;
+  return `<svg width="132" height="132" viewBox="0 0 132 132"><defs><linearGradient id="dg${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${c}" stop-opacity=".55"/></linearGradient></defs><circle cx="66" cy="66" r="${r}" fill="none" stroke="var(--trk)" stroke-width="12"/><circle cx="66" cy="66" r="${r}" fill="none" stroke="url(#dg${id})" stroke-width="12" stroke-linecap="round" stroke-dasharray="${d.toFixed(1)} ${L.toFixed(1)}" style="transition:stroke-dasharray .6s ease;filter:drop-shadow(0 0 5px ${c})"/></svg>`;
+}
+function stat(k,label,val,p,c){return `<div class="st" data-k="${k}"><small><span>${label}</span></small><b>${esc(val)}</b>${p!=null?`<div class="m"><i style="width:${p.toFixed(1)}%;background:${c||"var(--acc)"}"></i></div>`:""}</div>`}
+
+function renderGpu(g,engs){
+  const p=pct(g.vram_used,g.vram_total), uma=g.vendor==="amd"&&g.vram_total>40*2**30, c=lvl(uma?0:p);
+  const segs=[];let acc=0;
+  engs.forEach(e=>{const r=e.gpu.find(x=>x.gpu===g.id);if(r&&r.vram>=2**21){segs.push({k:e.pid,l:engLabel(e),v:r.vram,c:colorOf(e.pid)});acc+=r.vram}});
+  const rest=Math.max(0,g.vram_used-acc);
+  const bar=segs.map(s=>`<i data-k="s${s.k}" style="width:${pct(s.v,g.vram_total).toFixed(2)}%;background:${s.c}" title="${esc(s.l)} ${fb(s.v)}"></i>`).join("")+`<i data-k="rest" style="width:${pct(rest,g.vram_total).toFixed(2)}%;background:#64748b" title="其他程式 ${fb(rest)}"></i>`;
+  const lg=segs.map(s=>`<span data-k="l${s.k}"><em style="background:${s.c}"></em>${esc(s.l)} <b style="color:var(--tx);font-weight:560">${fb(s.v)}</b></span>`).join("")+`<span data-k="lr"><em style="background:#64748b"></em>其他程式 <b style="color:var(--tx);font-weight:560">${fb(rest)}</b></span>`;
+  const st=[stat("u","使用率",(g.util||0).toFixed(0)+"%",g.util||0,lvl(g.util||0)),stat("sh","共享記憶體",fb(g.shared_used),pct(g.shared_used,g.shared_total),"#a78bfa")];
+  if(g.temp!=null)st.push(stat("t","溫度",g.temp.toFixed(0)+" °C",pct(g.temp,100),tcol(g.temp)));
+  if(g.power!=null)st.push(stat("p","功耗",g.power.toFixed(0)+(g.power_limit?" / "+g.power_limit.toFixed(0):"")+" W",g.power_limit?pct(g.power,g.power_limit):null,"#fbbf24"));
+  if(g.clock!=null)st.push(stat("ck","核心時脈",g.clock.toFixed(0)+" MHz",g.clock_max?pct(g.clock,g.clock_max):null,"#22d3ee"));
+  if(g.fan!=null)st.push(stat("f","風扇",g.fan.toFixed(0)+"%",g.fan,"#94a3b8"));
+  const top=Object.entries(g.engines||{}).sort((a,b)=>b[1]-a[1]).slice(0,2).map(([k,v])=>k+" "+v.toFixed(0)+"%").join(" · ");
+  const pk=g.peak||{};
+  return `<div class="card" data-k="g${g.id}">
+    <div class="gh"><span class="gname">${esc(g.name)}</span><span class="tag ${g.vendor==="nvidia"?"nv":"amd"}">${g.vendor==="nvidia"?"NVIDIA":"AMD"}</span>${uma?'<span class="tag" title="統一記憶體：預留池，不是獨立顯存">UMA 統一記憶體</span>':""}</div>
+    <div class="gbody">
+      <div class="donut">${donut(g.id,p,c)}<div class="c"><b>${p.toFixed(0)}%</b><span>${fb(g.vram_used)}</span><span>/ ${fb(g.vram_total)}</span></div></div>
+      <div class="stats">${st.join("")}</div>
+    </div>
+    <div class="bar">${bar}</div>
+    <div class="legend">${lg}</div>
+    <canvas data-chart="gpu" data-g="${g.id}" data-k="cv"></canvas>
+    <div class="note"><span>顯存走勢（堆疊）＋ 使用率（白線）${top?" · 目前 "+esc(top):""}</span><span>峰值：${fb(pk.vram)} · ${(pk.util||0).toFixed(0)}%${pk.temp?" · "+pk.temp.toFixed(0)+"°C":""}${pk.power?" · "+pk.power.toFixed(0)+"W":""}</span></div>
+  </div>`;
+}
+function renderEngine(e,gpus){
+  const c=colorOf(e.pid),run=e.state==="run",open=S.open.has(e.pid);
+  const roleT=e.role==="worker"?"Worker":e.role==="router"?"路由器":"";
+  const model=e.model?`<div class="model">${esc(e.model)}</div>`:`<div class="model na">引擎未公開模型名稱</div>`;
+  const pills=[];
+  if(e.quant)pills.push(["量化",e.quant]);
+  if(e.ctx)pills.push(["ctx",ctxs(e.ctx)]);
+  if(e.slots!=null)pills.push(["slots",(e.busy||0)+" / "+e.slots]);
+  if(e.tps!=null)pills.push(["生成",e.tps.toFixed(1)+" tok/s"]);
+  if(e.pps!=null)pills.push(["提示",e.pps.toFixed(0)+" tok/s"]);
+  if(e.queue_pending!=null)pills.push(["佇列",(e.queue_running||0)+" 執行 / "+e.queue_pending+" 等待"]);
+  if(e.port)pills.push(["埠",e.port]);
+  const big=gpus.reduce((m,g)=>{const r=e.gpu.find(z=>z.gpu===g.id);return r&&r.vram>m.v?{v:r.vram,g}:m},{v:0,g:null});
+  const tot=e.gpu.reduce((a,r)=>a+r.vram,0);
+  const rows=gpus.map(g=>{
+    const r=e.gpu.find(z=>z.gpu===g.id),v=r?r.vram:0;
+    return `<div class="row ${v<2**21?"z":""}" data-k="r${g.id}"><span class="n">${esc(short(g.name))}</span><div class="t"><i style="width:${pct(v,g.vram_total).toFixed(2)}%;background:${c}"></i></div><span class="v">${fb(v)} <small>${pct(v,g.vram_total).toFixed(1)}%</small></span></div>`}).join("");
+  return `<div class="card e" data-k="e${e.pid}" style="--c:${c}">
+    <div class="eh"><div class="ico">${esc(initials(e.engine))}</div><div class="et"><div class="ename">${esc(e.engine)}${roleT?`<span class="tag">${roleT}</span>`:""}<span class="badge ${run?"b-run":"b-idle"}">${run?"運算中":"待命"}</span></div><div class="meta" style="margin:2px 0 0"><span>共佔 <b>${fb(tot)}</b> 顯存</span></div></div></div>
+    ${model}
+    <div class="pills">${pills.map(([a,b])=>`<span class="pill" data-k="p${a}"><small>${a}</small>${esc(b)}</span>`).join("")}</div>
+    ${rows}
+    ${big.g?`<canvas class="sm" data-chart="eng" data-g="${big.g.id}" data-p="${e.pid}" data-k="cv"></canvas>`:""}
+    <div class="meta"><span data-k="a">PID <b>${e.pid}</b></span><span data-k="b">CPU <b>${e.cpu.toFixed(1)}%</b></span><span data-k="c">RAM <b>${fb(e.rss)}</b></span><span data-k="d">已運行 <b>${dur(Date.now()/1000-e.started)}</b></span>${e.file?`<span data-k="f">檔案 <b>${esc(e.file)}</b></span>`:""}<span class="lnk" data-k="lnk" data-act="cmd" data-p="${e.pid}">${open?"收起指令":"顯示指令"}</span></div>
+    ${open?`<div class="cmd" data-k="cmd">${esc(e.cmd||"（無法讀取命令列）")}</div>`:""}
+  </div>`;
+}
+function renderIdle(list){
+  return list.map(i=>{
+    const role=i.role==="router"?"路由器":i.role==="worker"?"Worker · 休眠":"待命";
+    const mod=i.role==="router"?(i.loaded.length?"已載入 "+i.loaded.join(", "):"未載入模型")+(i.models_total!=null?`（共 ${i.models_total} 個可用）`:""):i.loaded.length?i.loaded.join(", "):"未載入模型";
+    return `<div class="ichip" data-k="i${esc(i.engine+i.role)}"><span class="d"></span><b>${esc(i.engine)}${i.count>1?" ×"+i.count:""}</b><small>${role} · ${esc(mod)}${i.ports.length?" · 埠 "+i.ports.slice(0,3).join("/"):""}</small></div>`}).join("");
+}
+function renderOthers(list,gpus){
+  const q=S.q.trim().toLowerCase();
+  const f=list.filter(o=>o.gpu.reduce((a,g)=>a+g.vram,0)>=16*2**20&&(!q||o.name.toLowerCase().includes(q)));
+  if(!f.length)return `<div class="empty" style="border:0">沒有符合的程式</div>`;
+  const mx=Math.max(...f.map(o=>Math.max(...o.gpu.map(g=>g.vram))),1);
+  return f.map(o=>{
+    const parts=o.gpu.filter(g=>g.vram>=2**20).map(g=>{const gg=gpus.find(z=>z.id===g.gpu);return `<span style="margin-right:14px"><span style="color:var(--mu)">${esc(short(gg?gg.name:"GPU"+g.gpu))}</span> <b style="font-weight:560">${fb(g.vram)}</b></span>`}).join("");
+    const m=Math.max(...o.gpu.map(g=>g.vram));
+    return `<div class="orow" data-k="o${esc(o.name)}"><span>${esc(o.name)}</span><span style="color:var(--mu)">×${o.count}</span><div>${parts}<div class="t"><i style="width:${pct(m,mx).toFixed(1)}%"></i></div></div></div>`}).join("");
+}
+function renderEvents(ev){
+  if(!ev.length)return `<div class="empty" style="border:0">尚無事件（引擎啟動、載入模型、開始運算等都會記錄在這裡）</div>`;
+  const ic={start:"▶",stop:"■",model:"◆",run:"●",idle:"○"};
+  return ev.slice().reverse().map(e=>`<div class="ev" data-k="v${e.t}${esc(e.msg)}"><time>${tm(e.t)}</time><span>${ic[e.k]||"•"}</span><span>${esc(e.msg)}</span></div>`).join("");
+}
+
+/* ── 圖表（canvas）── */
+function prep(cv){const dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return null;
+  if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}
+  const x=cv.getContext("2d");x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,w,h);return {x,w,h}}
+const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function win(){if(!S.last)return [];const t0=S.last.t-S.range;let i=S.hist.length;while(i>0&&S.hist[i-1].t>=t0)i--;return S.hist.slice(i)}
+function niceMax(v){const u=[.25,.5,1,2,4,6,8,12,16,24,32,48,64,96,128].map(x=>x*2**30);return u.find(x=>x>=v)||v}
+function drawGpu(cv){
+  const P=prep(cv);if(!P||!S.last)return;const {x,w,h}=P,gid=+cv.dataset.g,smp=win(),g=S.gpus.find(z=>z.id===gid);if(!g||smp.length<2)return;
+  const padB=15,padT=4,H=h-padB-padT,t1=S.last.t,t0=t1-S.range,X=t=>(t-t0)/S.range*w;
+  let mx=2**28;smp.forEach(s=>{mx=Math.max(mx,(s.g[gid]||[0,0])[1])});mx=Math.min(g.vram_total||mx,niceMax(mx*1.15));
+  const Y=v=>padT+H-Math.min(1,v/mx)*H,mu=cssv("--mu"),trk=cssv("--trk");
+  x.font="10.5px 'Segoe UI',sans-serif";x.fillStyle=mu;x.strokeStyle=trk;x.lineWidth=1;
+  for(const f of [0,.5,1]){const y=Y(mx*f);x.beginPath();x.moveTo(0,y);x.lineTo(w,y);x.stroke();if(f)x.fillText(fb(mx*f),3,y+(f===1?11:-3))}
+  x.fillText("-"+(S.range>=60?S.range/60+" 分":S.range+" 秒"),3,h-3);x.textAlign="right";x.fillText("現在",w-3,h-3);x.textAlign="left";
+  const keys=[...new Set(smp.flatMap(s=>Object.keys((s.s||{})[gid]||{})))];
+  const layers=[{c:"#64748b",f:s=>{const u=(s.g[gid]||[0,0])[1],e=Object.values((s.s||{})[gid]||{}).reduce((a,b)=>a+b,0);return Math.max(0,u-e)}}].concat(keys.map(k=>({c:colorOf(+k),f:s=>((s.s||{})[gid]||{})[k]||0})));
+  let base=smp.map(()=>0);
+  layers.forEach(L=>{
+    const top=smp.map((s,i)=>base[i]+L.f(s));
+    x.beginPath();smp.forEach((s,i)=>{const px=X(s.t);i?x.lineTo(px,Y(top[i])):x.moveTo(px,Y(top[i]))});
+    for(let i=smp.length-1;i>=0;i--)x.lineTo(X(smp[i].t),Y(base[i]));
+    x.closePath();x.globalAlpha=.78;x.fillStyle=L.c;x.fill();x.globalAlpha=1;base=top;
+  });
+  x.beginPath();smp.forEach((s,i)=>{const px=X(s.t),py=padT+H-((s.g[gid]||[0])[0]/100)*H;i?x.lineTo(px,py):x.moveTo(px,py)});
+  x.strokeStyle=cssv("--tx");x.globalAlpha=.85;x.lineWidth=1.4;x.stroke();x.globalAlpha=1;
+  const hv=S.hover;
+  if(hv&&hv.cv===cv){
+    const t=t0+hv.x/w*S.range;let b=smp[0],bd=1e9;smp.forEach(s=>{const d=Math.abs(s.t-t);if(d<bd){bd=d;b=s}});
+    const px=X(b.t);x.strokeStyle=mu;x.setLineDash([3,3]);x.beginPath();x.moveTo(px,padT);x.lineTo(px,padT+H);x.stroke();x.setLineDash([]);
+    const gs=b.g[gid]||[0,0,0],lines=[tm(b.t),`VRAM ${fb(gs[1])}`,`使用率 ${gs[0].toFixed(0)}%`];
+    Object.entries((b.s||{})[gid]||{}).forEach(([k,v])=>{if(v>=2**21)lines.push(`${(S.labels[k]||"PID "+k).slice(0,34)}  ${fb(v)}`)});
+    if(gs[3]!=null)lines.push(`${gs[3].toFixed(0)}°C${gs[4]!=null?" · "+gs[4].toFixed(0)+"W":""}`);
+    x.font="11px 'Segoe UI',sans-serif";const tw=Math.max(...lines.map(l=>x.measureText(l).width))+16,th=lines.length*15+8;
+    let bx=px+10;if(bx+tw>w)bx=px-tw-10;const by=Math.max(2,Math.min(h-th-2,padT+4));
+    x.fillStyle=cssv("--bg");x.globalAlpha=.94;x.beginPath();x.roundRect(bx,by,tw,th,8);x.fill();x.globalAlpha=1;x.strokeStyle=cssv("--bd");x.stroke();
+    lines.forEach((l,i)=>{x.fillStyle=i?cssv("--tx"):mu;x.fillText(l,bx+8,by+15+i*15-2)});
+  }
+}
+function drawEng(cv){
+  const P=prep(cv);if(!P||!S.last)return;const {x,w,h}=P,gid=+cv.dataset.g,pid=cv.dataset.p,smp=win(),t0=S.last.t-S.range;
+  if(smp.length<2)return;let mx=2**28;smp.forEach(s=>{mx=Math.max(mx,((s.s||{})[gid]||{})[pid]||0)});mx*=1.15;
+  const c=colorOf(+pid),X=t=>(t-t0)/S.range*w,Y=v=>h-2-v/mx*(h-6);
+  x.beginPath();smp.forEach((s,i)=>{const v=((s.s||{})[gid]||{})[pid]||0;i?x.lineTo(X(s.t),Y(v)):x.moveTo(X(s.t),Y(v))});
+  x.strokeStyle=c;x.lineWidth=1.6;x.stroke();x.lineTo(X(smp[smp.length-1].t),h);x.lineTo(X(smp[0].t),h);x.closePath();x.globalAlpha=.2;x.fillStyle=c;x.fill();x.globalAlpha=1;
+}
+function drawCharts(){$$("canvas[data-chart=gpu]").forEach(drawGpu);$$("canvas[data-chart=eng]").forEach(drawEng)}
+
+/* ── 繪製 ── */
+function chip(k,l,v){return `<div class="chip" data-k="${k}"><small>${l}</small><b>${v}</b></div>`}
+function draw(d){
+  S.gpus=d.gpus||[];
+  const engs=d.engines||[],s=d.system||{};
+  const aiV=engs.reduce((a,e)=>a+e.gpu.reduce((b,r)=>b+r.vram,0),0),run=engs.filter(e=>e.state==="run").length;
+  const pw=S.gpus.reduce((a,g)=>a+(g.power||0),0);
+  put($("#chips"),chip("a","AI 佔用顯存",fb(aiV))+chip("b","運算中",run+" / "+engs.length)+(pw?chip("c","GPU 功耗",pw.toFixed(0)+" W"):"")+chip("d","CPU",(s.cpu||0).toFixed(0)+"%")+chip("e","記憶體",fb(s.ram_used)+" / "+fb(s.ram_total)));
+  const al=[];
+  S.gpus.forEach(g=>{const p=pct(g.vram_used,g.vram_total);
+    if(!(g.vendor==="amd"&&g.vram_total>40*2**30)){
+      if(p>=92)al.push({id:"v"+g.id,l:"b",t:`${short(g.name)} 顯存幾乎滿了（${p.toFixed(0)}%，${fb(g.vram_used)} / ${fb(g.vram_total)}），再載入模型可能 OOM。`});
+      else if(p>=80)al.push({id:"v"+g.id,l:"w",t:`${short(g.name)} 顯存使用 ${p.toFixed(0)}%。`})}
+    if(g.temp>=85)al.push({id:"t"+g.id,l:"b",t:`${short(g.name)} 溫度偏高：${g.temp.toFixed(0)} °C。`})});
+  put($("#alerts"),al.filter(a=>!S.dismissed.has(a.id+a.l)).map(a=>`<div class="alert ${a.l==="w"?"w":""}" data-k="${a.id}${a.l}"><span>${a.l==="w"?"⚠":"⛔"}</span><span style="flex:1">${esc(a.t)}</span><span class="lnk" data-act="dis" data-id="${a.id}${a.l}">忽略</span></div>`).join(""));
+  put($("#gpus"),S.gpus.length?S.gpus.map(g=>renderGpu(g,engs)).join(""):`<div class="empty">找不到 GPU</div>`);
+  $("#neng").textContent=engs.length;
+  put($("#engines"),engs.length?engs.map(e=>renderEngine(e,S.gpus)).join(""):`<div class="empty" data-k="none">目前沒有 AI 引擎佔用 GPU 顯存。載入模型後會自動出現。</div>`);
+  put($("#idle"),renderIdle(d.idle||[]));
+  if(S.showOthers)put($("#others"),renderOthers(d.others||[],S.gpus));
+  if(S.showEv)put($("#events"),renderEvents(d.events||[]));
+  put($("#foot"),`<span>主機 <b>${esc(s.host||"")}</b> · 開機 ${dur(s.uptime||0)} · ${s.cpu_count||""} 執行緒 · 歷史 ${S.hist.length} 筆</span>`);
+  const g0=S.gpus[0];
+  document.title=(al.some(a=>a.l==="b")?"⛔ ":"")+"AI 資源監看"+(g0?` · ${short(g0.name).replace("RTX ","")} ${pct(g0.vram_used,g0.vram_total).toFixed(0)}% · ${fb(g0.vram_used)}`:"");
+  drawCharts();
+}
+
+/* ── 資料 ── */
+async function loadHist(){try{const r=await fetch("/api/history",{cache:"no-store"});const h=await r.json();S.hist=h.samples||[];Object.assign(S.labels,h.labels||{});S.last=S.hist[S.hist.length-1]||null}catch(e){}}
+let busy=false;
+async function tick(){
+  if(busy)return;busy=true;
+  try{
+    const r=await fetch("/api/stats",{cache:"no-store"});if(!r.ok)throw new Error("HTTP "+r.status);
+    const d=await r.json();S.fails=0;
+    if(d.sample&&(!S.last||d.sample.t>S.last.t)){S.hist.push(d.sample);S.last=d.sample;if(S.hist.length>900)S.hist.shift()}
+    Object.assign(S.labels,d.labels||{});
+    S.data=d;
+    $("#dot").className="dot"+(S.paused?" pause":"");$("#livet").textContent=S.paused?"已暫停":"即時 · 1 秒";
+    if(d.ts&&!S.paused)draw(d);
+    if(d.error)$("#livet").textContent="後台錯誤："+d.error;
+  }catch(e){
+    if(++S.fails>=3){$("#dot").className="dot off";$("#livet").textContent="連不到服務 — 請關閉視窗，再雙擊桌面捷徑"}
+  }finally{busy=false}
+}
+function csv(){
+  const gs=S.gpus.map(g=>g.id),head=["時間","CPU%","RAM_GB"].concat(gs.flatMap(i=>[`GPU${i}_使用率%`,`GPU${i}_VRAM_GB`,`GPU${i}_共享_GB`,`GPU${i}_溫度`,`GPU${i}_功耗W`]));
+  const rows=S.hist.map(s=>[new Date(s.t*1000).toISOString(),s.cpu,(s.ram/2**30).toFixed(2)].concat(gs.flatMap(i=>{const a=s.g[i]||[];return [a[0],((a[1]||0)/2**30).toFixed(3),((a[2]||0)/2**30).toFixed(3),a[3]??"",a[4]??""]})));
+  const blob=new Blob(["\ufeff"+[head].concat(rows).map(r=>r.join(",")).join("\n")],{type:"text/csv"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="ai-monitor-"+new Date().toISOString().slice(0,19).replace(/[:T]/g,"-")+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+
+/* ── 互動 ── */
+function applyUI(){
+  document.documentElement.dataset.theme=S.theme==="auto"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):S.theme;
+  document.body.classList.toggle("compact",S.compact);$("#bcompact").classList.toggle("on",S.compact);
+  $("#btheme").textContent="主題："+({dark:"深色",light:"淺色",auto:"自動"}[S.theme]);
+  $$("#range button").forEach(b=>b.classList.toggle("on",+b.dataset.r===S.range));
+  $("#bpause").textContent=S.paused?"繼續":"暫停";$("#bpause").classList.toggle("on",S.paused);
+  $("#others").style.display=S.showOthers?"block":"none";$("#q").style.display=S.showOthers?"":"none";$("#tog").textContent=S.showOthers?"收起":"展開";
+  $("#events").style.display=S.showEv?"block":"none";$("#togev").textContent=S.showEv?"收起":"展開";
+}
+function act(f){f();applyUI();if(S.data)draw(S.data)}
+const setRange=r=>act(()=>{S.range=r;store.set("range",r)});
+const cycleTheme=()=>act(()=>{S.theme={dark:"light",light:"auto",auto:"dark"}[S.theme];store.set("theme",S.theme)});
+const toggleCompact=()=>act(()=>{S.compact=!S.compact;store.set("compact",S.compact)});
+const togglePause=()=>{S.paused=!S.paused;$("#livet").textContent=S.paused?"已暫停":"即時 · 1 秒";$("#dot").className="dot"+(S.paused?" pause":"");applyUI()};
+$("#range").onclick=e=>{const b=e.target.closest("button");if(b)setRange(+b.dataset.r)};
+$("#bpause").onclick=togglePause;$("#btheme").onclick=cycleTheme;$("#bcompact").onclick=toggleCompact;$("#bcsv").onclick=csv;
+$("#tog").onclick=()=>act(()=>{S.showOthers=!S.showOthers;store.set("others",S.showOthers)});
+$("#togev").onclick=()=>act(()=>{S.showEv=!S.showEv;store.set("ev",S.showEv)});
+$("#q").oninput=e=>{S.q=e.target.value;if(S.data)put($("#others"),renderOthers(S.data.others||[],S.gpus))};
+document.addEventListener("click",e=>{const a=e.target.closest("[data-act]");if(!a)return;
+  if(a.dataset.act==="cmd")act(()=>{const p=+a.dataset.p;S.open.has(p)?S.open.delete(p):S.open.add(p)});
+  if(a.dataset.act==="dis")act(()=>S.dismissed.add(a.dataset.id))});
+document.addEventListener("keydown",e=>{if(e.target.tagName==="INPUT"||e.ctrlKey||e.altKey)return;
+  if(e.key===" "){e.preventDefault();togglePause()}else if(e.key==="t"||e.key==="T")cycleTheme();else if(e.key==="c"||e.key==="C")toggleCompact();
+  else if(e.key==="1")setRange(60);else if(e.key==="2")setRange(300);else if(e.key==="3")setRange(900)});
+document.addEventListener("mousemove",e=>{const cv=e.target.closest&&e.target.closest("canvas[data-chart=gpu]");
+  if(cv){const r=cv.getBoundingClientRect();S.hover={cv,x:e.clientX-r.left};drawGpu(cv)}else if(S.hover){const o=S.hover.cv;S.hover=null;drawGpu(o)}});
+addEventListener("resize",()=>drawCharts());
+matchMedia("(prefers-color-scheme: light)").addEventListener("change",()=>applyUI());
+
+applyUI();
+loadHist().then(()=>{tick();setInterval(tick,1000)});
+</script>
+</body>
+</html>

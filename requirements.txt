@@ -1,0 +1,2 @@
+psutil>=5.9
+pyinstaller>=6.0   # 只在打包 exe 時需要
