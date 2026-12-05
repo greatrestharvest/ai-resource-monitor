@@ -20,6 +20,8 @@ import psutil
 
 HERE = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))  # PyInstaller 解包目錄
 NO_WINDOW = 0x08000000
+APP_DATA = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "AI-Resource-Monitor")
+AUDIT_FILE = os.path.join(APP_DATA, "audit.jsonl")
 
 pdh = ctypes.WinDLL("pdh")
 PDH_FMT_DOUBLE = 0x200
@@ -205,6 +207,8 @@ class Collector:
         self.events = collections.deque(maxlen=40)
         self.prev_state = {}
         self.sample_no = 0
+        self.control_queue = collections.deque(maxlen=20)   # 控制動作佇列
+        self.audit = collections.deque(maxlen=50)            # 操作審計日誌
         psutil.cpu_percent(None)
         for fn in (self._smi_loop, self._scan_loop, self._probe_loop, self._loop):
             threading.Thread(target=fn, daemon=True).start()
@@ -590,6 +594,148 @@ class Collector:
         return {"samples": list(self.hist)[-n:], "labels": {str(k): v for k, v in self.labels.items()},
                 "gpus": [{"id": a["id"], "name": a["name"]} for a in self.adapters]}
 
+    # ── 控制系統 ──
+
+    def _engines(self):
+        """目前偵測到的所有 AI 引擎（含待命，但仍佔用 VRAM 的）。只有呢啲 PID 可被終止。"""
+        return {e["pid"]: e for e in self.get().get("engines", [])}
+
+    @staticmethod
+    def _vram(e):
+        return sum(g.get("vram", 0) for g in e.get("gpu", []))
+
+    def get_actions(self):
+        """列出可用控制動作（給 AI 使用）"""
+        return {
+            "actions": [
+                {"name": "list_engines", "description": "列出所有 AI 引擎（含待命但佔用 VRAM 者）及各自 VRAM", "params": []},
+                {"name": "get_stats", "description": "系統摘要：GPU VRAM、引擎、CPU、記憶體", "params": []},
+                {"name": "kill", "description": "終止指定 AI 引擎（連子進程）。pid 必須屬於已偵測引擎", "params": ["pid"]},
+                {"name": "kill_all", "description": "終止所有 AI 引擎進程（危險）", "params": ["confirm"]},
+                {"name": "comfyui_queue", "description": "查 ComfyUI 佇列狀態", "params": []},
+                {"name": "comfyui_clear", "description": "清空 ComfyUI 佇列並中斷目前任務", "params": []},
+            ],
+            "engines_count": len(self._engines()),
+        }
+
+    def list_engines(self):
+        snap = self.get()
+        return {"engines": snap.get("engines", []), "idle": snap.get("idle", []), "gpus": snap.get("gpus", [])}
+
+    @staticmethod
+    def _kill_tree(pid):
+        p = psutil.Process(int(pid))
+        procs = p.children(recursive=True) + [p]
+        for x in procs:
+            try:
+                x.kill()
+            except psutil.NoSuchProcess:
+                pass
+        psutil.wait_procs(procs, timeout=3)
+        return len(procs)
+
+    def _comfy_port(self):
+        for e in self.get().get("engines", []):
+            if e.get("kind") == "comfyui" and e.get("port"):
+                return e["port"]
+        return None
+
+    @staticmethod
+    def _comfy_post(port, path, payload=None):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method="POST",
+                                     data=json.dumps(payload or {}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=3) as r:
+            r.read()
+
+    def _run_action(self, body, ent):
+        action = ent["action"]
+        engines = self._engines()
+        if action == "list_engines":
+            ent["ok"] = True
+            ent["result"] = [{"pid": pid, "engine": e["engine"], "state": e.get("state"),
+                              "model": e.get("file") or e.get("model"), "vram": self._vram(e)}
+                             for pid, e in engines.items()]
+        elif action == "get_stats":
+            snap = self.get()
+            ent["ok"] = True
+            ent["result"] = {"gpus": [{"id": g.get("id"), "name": g.get("name")} for g in snap.get("gpus", [])],
+                             "engines": [{"pid": pid, "engine": e["engine"], "state": e.get("state"), "vram": self._vram(e)}
+                                         for pid, e in engines.items()],
+                             "cpu": snap.get("system", {}).get("cpu"),
+                             "ram_used": snap.get("system", {}).get("ram_used"),
+                             "ram_total": snap.get("system", {}).get("ram_total")}
+        elif action == "kill":
+            try:
+                pid = int(body.get("pid"))
+            except (TypeError, ValueError):
+                ent["result"] = "缺少或無效的 pid"
+                return
+            e = engines.get(pid)
+            if not e:
+                ent["result"] = f"PID {pid} 不是已偵測的 AI 引擎，拒絕終止"
+                return
+            try:
+                n = self._kill_tree(pid)
+                ent["ok"] = True
+                ent["result"] = f"已終止 {e['engine']} (PID {pid})，共 {n} 個進程，釋放約 {self._vram(e) / 2**30:.1f} GB VRAM"
+            except psutil.NoSuchProcess:
+                ent["result"] = f"進程不存在: PID {pid}"
+        elif action == "kill_all":
+            if body.get("confirm") is not True:
+                ent["result"] = "需要 confirm=true"
+                return
+            done, failed = [], []
+            for pid, e in engines.items():
+                try:
+                    self._kill_tree(pid)
+                    done.append(f"{e['engine']}({pid})")
+                except Exception:
+                    failed.append(pid)
+            ent["ok"] = not failed
+            ent["result"] = f"已終止 {len(done)} 個引擎: {', '.join(done)}" + (f"；失敗 {failed}" if failed else "")
+        elif action == "comfyui_queue":
+            port = self._comfy_port()
+            if not port:
+                ent["result"] = "未找到 ComfyUI"
+                return
+            d = http_get(f"http://127.0.0.1:{port}/queue")
+            if isinstance(d, dict):
+                ent["ok"] = True
+                ent["result"] = {"running": len(d.get("queue_running", [])), "pending": len(d.get("queue_pending", []))}
+            else:
+                ent["result"] = "ComfyUI 無回應"
+        elif action == "comfyui_clear":
+            port = self._comfy_port()
+            if not port:
+                ent["result"] = "未找到 ComfyUI"
+                return
+            self._comfy_post(port, "/queue", {"clear": True})
+            self._comfy_post(port, "/interrupt")
+            ent["ok"] = True
+            ent["result"] = "ComfyUI 佇列已清空並中斷目前任務"
+        else:
+            ent["result"] = f"未知動作: {action}"
+
+    def execute_action(self, body):
+        """執行控制動作；所有結果（含失敗）都寫入審計日誌（記憶體 + 檔案）"""
+        ent = {"ts": time.time(), "action": str(body.get("action", "")),
+               "params": {k: v for k, v in body.items() if k != "action"}, "result": None, "ok": False}
+        try:
+            self._run_action(body, ent)
+        except Exception as ex:
+            ent["ok"] = False
+            ent["result"] = f"錯誤: {ex}"
+        self.audit.append(ent)
+        if ent["action"] not in ("list_engines", "get_stats", "comfyui_queue"):
+            try:
+                os.makedirs(os.path.dirname(AUDIT_FILE), exist_ok=True)
+                with open(AUDIT_FILE, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(ent, ensure_ascii=False) + "\n")
+            except OSError:
+                pass
+        return ent
+
 
 class Handler(BaseHTTPRequestHandler):
     collector = None
@@ -608,6 +754,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if not self._guard():
+            return
         path = self.path.split("?")[0]
         if path == "/api/stats":
             Handler.last_hit[0] = time.time()
@@ -622,6 +770,58 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/ping":
             Handler.last_hit[0] = time.time()
             self._send(200, b"ai-monitor", "text/plain")
+        elif path == "/api/control/actions":
+            self._send(200, json.dumps(self.collector.get_actions()).encode(), "application/json; charset=utf-8")
+        elif path == "/api/control/engines":
+            self._send(200, json.dumps(self.collector.list_engines()).encode(), "application/json; charset=utf-8")
+        elif path == "/api/control/audit":
+            Handler.last_hit[0] = time.time()
+            self._send(200, json.dumps(list(reversed(self.collector.audit))[-50:]).encode(), "application/json; charset=utf-8")
+        else:
+            self._send(404, b"not found", "text/plain")
+
+    def _guard(self, post=False):
+        """擋 DNS rebinding / 跨站請求：Host、Origin、Content-Type 都要符合"""
+        port = self.server.server_address[1]
+        ok_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if self.headers.get("Host", "") not in ok_hosts:
+            self._send(403, b"forbidden host", "text/plain")
+            return False
+        origin = self.headers.get("Origin")
+        if origin and origin not in {f"http://{h}" for h in ok_hosts}:
+            self._send(403, b"forbidden origin", "text/plain")
+            return False
+        if post and not self.headers.get("Content-Type", "").lower().startswith("application/json"):
+            self._send(415, b"application/json required", "text/plain")
+            return False
+        return True
+
+    def _read_json(self):
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if length > 65536:
+                raise ValueError
+            body = json.loads(self.rfile.read(length)) if length else {}
+            if not isinstance(body, dict):
+                raise ValueError
+            return body
+        except Exception:
+            self._send(400, json.dumps({"ok": False, "error": "invalid JSON"}).encode(), "application/json; charset=utf-8")
+            return None
+
+    def do_POST(self):
+        if not self._guard(post=True):
+            return
+        path = self.path.split("?")[0]
+        if path in ("/api/control/execute", "/api/control/kill"):
+            Handler.last_hit[0] = time.time()
+            body = self._read_json()
+            if body is None:
+                return
+            if path.endswith("/kill"):
+                body["action"] = "kill"   # 舊版端點
+            result = self.collector.execute_action(body)
+            self._send(200, json.dumps(result).encode(), "application/json; charset=utf-8")
         else:
             self._send(404, b"not found", "text/plain")
 
@@ -633,7 +833,9 @@ def find_browser():
 def open_window(url):
     b = find_browser()
     if b:
-        subprocess.Popen([b, f"--app={url}", "--window-size=1280,860", "--window-position=80,50"], creationflags=NO_WINDOW)
+        subprocess.Popen([b, f"--app={url}", f"--user-data-dir={os.path.join(APP_DATA, 'app-profile')}",
+                          "--window-size=1320,880", "--window-position=80,40", "--no-first-run",
+                          "--no-default-browser-check", "--disable-features=Translate"], creationflags=NO_WINDOW)
     else:
         import webbrowser
         webbrowser.open(url)

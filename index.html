@@ -100,6 +100,39 @@ input[type=search]:focus{border-color:var(--acc)}
 footer{color:var(--mu);font-size:11.5px;display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between;padding-top:4px}
 kbd{background:var(--trk);border-radius:5px;padding:0 6px;font:11px Consolas,monospace}
 body.compact .card{padding:11px 14px}body.compact canvas{height:96px}body.compact canvas.sm{height:34px}body.compact .donut{width:104px;height:104px}body.compact .donut svg{width:104px;height:104px}body.compact .donut .c b{font-size:19px}body.compact main{gap:10px}
+/* 應用程式外觀 */
+html{overscroll-behavior:none;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--mu) 45%,transparent) transparent}
+body{user-select:none;-webkit-user-select:none;cursor:default;padding-bottom:30px}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--mu) 40%,transparent);border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background-color:color-mix(in srgb,var(--mu) 65%,transparent)}::-webkit-scrollbar-track{background:transparent}
+header{padding:8px 18px;box-shadow:0 1px 0 var(--bd),0 4px 14px rgba(0,0,0,.12)}
+footer{position:fixed;left:0;right:0;bottom:0;z-index:30;padding:5px 18px;background:color-mix(in srgb,var(--bg) 78%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--bd);flex-wrap:nowrap;white-space:nowrap;overflow:hidden}
+.card{transition:border-color .2s,box-shadow .2s}.card:hover{border-color:color-mix(in srgb,var(--acc) 40%,var(--bd))}
+button,.btn{cursor:pointer}
+/* 控制面板 */
+.ctrl-panel{position:fixed;top:52px;right:16px;width:420px;max-height:calc(100vh - 70px);overflow-y:auto;background:var(--card);border:1px solid var(--bd);border-radius:var(--r);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:var(--shadow);z-index:100;padding:16px;display:none;animation:slideIn .2s ease}
+.ctrl-panel.open{display:block}
+@keyframes slideIn{from{opacity:0;transform:translateX(20px)}to{opacity:1;transform:none}}
+.ctrl-tabs{display:flex;gap:4px;margin-bottom:12px;border-bottom:1px solid var(--bd);padding-bottom:8px}
+.ctrl-tabs button{background:var(--card2);border:1px solid var(--bd);border-radius:8px;padding:5px 14px;cursor:pointer;font-size:12px;color:var(--mu);transition:all .15s}
+.ctrl-tabs button.on{background:color-mix(in srgb,var(--acc) 22%,transparent);color:var(--tx);border-color:color-mix(in srgb,var(--acc) 55%,transparent)}
+.ctrl-section{display:none}.ctrl-section.on{display:block}
+.act-card{background:var(--card2);border:1px solid var(--bd);border-radius:12px;padding:12px 14px;margin-bottom:8px}
+.act-card h4{margin:0 0 8px;font-size:13px;font-weight:650;display:flex;align-items:center;gap:8px}
+.act-card h4 .b-run{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}.act-card h4 .b-idle{background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--warn)}
+.act-actions{display:flex;gap:6px;flex-wrap:wrap}
+.act-actions .btn{font-size:11px;padding:4px 10px}
+.act-result{font:11px Consolas,monospace;color:var(--mu);background:var(--trk);padding:6px 10px;border-radius:6px;margin-top:8px;white-space:pre-wrap;word-break:break-all;max-height:80px;overflow-y:auto}
+.audit-list{max-height:350px;overflow-y:auto}
+.audit-item{display:flex;gap:8px;font-size:11.5px;padding:6px 0;border-bottom:1px solid var(--bd);flex-wrap:wrap}
+.audit-item time{color:var(--mu);font-variant-numeric:tabular-nums;flex:0 0 58px}
+.audit-item .a-name{font-weight:600;color:var(--acc);flex:0 0 auto}
+.audit-item .a-ok{color:var(--ok)}.audit-item .a-fail{color:var(--bad)}
+.audit-item .a-result{color:var(--mu);flex:1 1 100%;margin-top:2px}
+.empty{text-align:center;padding:20px;color:var(--mu);font-size:13px}
+.close-ctrl{position:absolute;top:8px;right:12px;background:none;border:none;color:var(--mu);cursor:pointer;font-size:18px;line-height:1}
+.close-ctrl:hover{color:var(--tx)}
+.ctrl-toggle{position:fixed;bottom:44px;right:20px;width:44px;height:44px;border-radius:50%;background:var(--acc);border:none;color:#fff;font-size:18px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.3);z-index:99;display:grid;place-items:center;transition:transform .15s}
+.ctrl-toggle:hover{transform:scale(1.1)}
 @media(max-width:820px){.gbody{flex-direction:column;align-items:flex-start}.chips{display:none}header{padding:10px 14px}main{padding:10px 14px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -129,7 +162,15 @@ body.compact .card{padding:11px 14px}body.compact canvas{height:96px}body.compac
   <div class="card tbl" id="others" style="display:none"></div>
   <h2><span>活動記錄</span><button class="btn" id="togev">展開</button></h2>
   <div class="card tbl" id="events" style="display:none"></div>
-  <footer><span id="foot"></span><span><kbd>空白鍵</kbd> 暫停　<kbd>T</kbd> 主題　<kbd>C</kbd> 精簡　<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 時間範圍</span></footer>
+  <button class="ctrl-toggle" id="bctrl" title="X 鍵切換">⚙</button>
+  <div class="ctrl-panel" id="ctrlPanel">
+    <button class="close-ctrl" id="bcloseCtrl">×</button>
+    <h2 style="margin:0 0 10px;font-size:14px">⚙ 控制面板</h2>
+    <div class="ctrl-tabs"><button data-tab="control" class="on">控制</button><button data-tab="audit">審計日誌</button></div>
+    <div class="ctrl-section on" id="secCtrl"><div id="ctrlEngines" class="empty">載入中…</div></div>
+    <div class="ctrl-section" id="secAudit"><div class="audit-list" id="auditLog"><div class="empty">尚無操作記錄</div></div></div>
+  </div>
+  <footer><span id="foot"></span><span><kbd>空白鍵</kbd> 暫停　<kbd>T</kbd> 主題　<kbd>C</kbd> 精簡　<kbd>X</kbd> 控制面板　<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 時間範圍</span></footer>
 </main>
 <script>
 "use strict";
@@ -387,6 +428,101 @@ matchMedia("(prefers-color-scheme: light)").addEventListener("change",()=>applyU
 
 applyUI();
 loadHist().then(()=>{tick();setInterval(tick,1000)});
+
+/* ── 控制面板 ── */
+(function(){
+  const panel=document.getElementById("ctrlPanel"),engDiv=document.getElementById("ctrlEngines"),auditDiv=document.getElementById("auditLog");
+  let ctrlOpen=false,auditRef=null;
+
+  function openCtrl(){panel.classList.add("open");ctrlOpen=true;loadEngines();loadAudit()}
+  function closeCtrl(){panel.classList.remove("open");ctrlOpen=false;if(auditRef){clearInterval(auditRef);auditRef=null}}
+  window.openCtrl=openCtrl;window.closeCtrl=closeCtrl;
+
+  // 標籤切換
+  document.querySelector(".ctrl-tabs").onclick=e=>{
+    const b=e.target.closest("button");if(!b)return;
+    document.querySelectorAll(".ctrl-tabs button").forEach(x=>x.classList.remove("on"));
+    b.classList.add("on");
+    document.querySelectorAll(".ctrl-section").forEach(s=>s.classList.remove("on"));
+    document.getElementById(b.dataset.tab==="control"?"secCtrl":"secAudit").classList.add("on");
+  };
+
+  // 載入引擎列表（所有佔用 VRAM 的引擎，含待命）
+  async function loadEngines(){
+    try{
+      const r=await fetch("/api/control/engines");const d=await r.json();
+      const h=[];
+      (d.engines||[]).forEach(e=>{
+        const run=e.state==="run",vram=(e.gpu||[]).reduce((a,g)=>a+g.vram,0);
+        h.push(`<div class="act-card" data-k="e${e.pid}">
+          <h4><span class="ico" style="width:28px;height:28px;border-radius:8px;font-size:11px">${esc(initials(e.engine))}</span>
+          ${esc(e.engine)}<span class="badge ${run?"b-run":"b-idle"}" style="font-size:10px">${run?"運算中":"待命"}</span></h4>
+          ${e.file||e.model?`<div class="meta" style="margin:0 0 4px"><span>${esc(e.file||String(e.model).split(/[\\/]/).pop())}</span></div>`:""}
+          <div class="meta" style="margin:0 0 8px"><span>VRAM <b>${fb(vram)}</b> · CPU <b>${(e.cpu||0).toFixed(0)}%</b> · PID <b>${e.pid}</b>${e.port?` · 埠 <b>${e.port}</b>`:""}</span></div>
+          <div class="act-actions"><button class="btn" data-act="kill" data-pid="${e.pid}" data-name="${esc(e.engine)}">終止進程（釋放 ${fb(vram)}）</button></div>
+          <div class="act-result" id="r${e.pid}"></div></div>`);
+      });
+      (d.idle||[]).forEach(i=>{
+        h.push(`<div class="act-card"><h4><span class="badge b-idle" style="font-size:10px">未佔用 VRAM</span> ${esc(i.engine)}${i.count>1?" ×"+i.count:""}</h4>
+          <div class="meta" style="margin:4px 0">${i.loaded&&i.loaded.length?"已載入 "+esc(i.loaded.join(", ")):i.role=="router"?"未載入模型":"模型未公開"}</div></div>`);
+      });
+      engDiv.className="";engDiv.innerHTML=h.length?h.join(""):`<div class="empty">沒有 AI 引擎</div>`;
+    }catch(e){engDiv.innerHTML=`<div class="empty">載入失敗: ${esc(e.message)}</div>`}
+  }
+
+  // 載入審計日誌
+  async function loadAudit(){
+    try{
+      const r=await fetch("/api/control/audit");const d=await r.json();
+      if(!d.length){auditDiv.innerHTML=`<div class="empty">尚無操作記錄</div>`;return}
+      const h=d.map(a=>{
+        const t=new Date(a.ts*1000).toLocaleTimeString("zh-HK",{hour12:false});
+        const cls=a.ok?"a-ok":"a-fail";
+        const res=typeof a.result==="object"?JSON.stringify(a.result,null,2):String(a.result||"");
+        return `<div class="audit-item"><time>${t}</time><span class="a-name ${cls}">${esc(a.action)}</span><span class="a-result">${esc(res)}</span></div>`;
+      }).join("");
+      auditDiv.innerHTML=h;
+    }catch(e){auditDiv.innerHTML=`<div class="empty">載入失敗</div>`}
+  }
+
+  // 執行動作
+  async function doAction(action,params,resultElId){
+    const el=resultElId?document.getElementById(resultElId):null;
+    try{
+      const r=await fetch("/api/control/execute",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.assign({action},params||{}))});
+      const d=await r.json();
+      const txt=typeof d.result==="object"?JSON.stringify(d.result):String(d.result||d.error||"");
+      if(el)el.innerHTML=`<span class="${d.ok?"a-ok":"a-fail"}">${esc(txt)}</span>`;
+      loadAudit();setTimeout(loadEngines,800);
+    }catch(e){
+      if(el)el.innerHTML=`<span class="a-fail">${esc(e.message)}</span>`;
+    }
+  }
+
+  // 點擊事件委派（終止需兩步確認：第一下變「確定終止？」，4 秒內再按才執行）
+  engDiv.addEventListener("click",e=>{
+    const b=e.target.closest("[data-act]");if(!b||b.dataset.act!=="kill")return;
+    const pid=parseInt(b.dataset.pid);
+    if(b.dataset.armed!=="1"){
+      const old=b.textContent;b.dataset.armed="1";b.textContent="確定終止？再按一次";b.style.background="var(--bad)";
+      setTimeout(()=>{if(b.isConnected){b.dataset.armed="";b.textContent=old;b.style.background=""}},4000);
+      return;
+    }
+    b.disabled=true;
+    doAction("kill",{pid},`r${pid}`);
+  });
+
+  // 關閉 / 切換
+  document.getElementById("bcloseCtrl").onclick=closeCtrl;
+  document.getElementById("bctrl").onclick=()=>ctrlOpen?closeCtrl():openCtrl();
+  document.addEventListener("keydown",e=>{
+    if(e.target.tagName==="INPUT"||e.ctrlKey||e.altKey)return;
+    if(e.key==="x"||e.key==="X"){e.preventDefault();ctrlOpen?closeCtrl():openCtrl()}
+  });
+
+  // 自動更新引擎列表（每 5 秒）
+  setInterval(()=>{if(ctrlOpen&&!engDiv.querySelector("[data-armed=\"1\"]"))loadEngines()},5000);
+})();
 </script>
 </body>
 </html>

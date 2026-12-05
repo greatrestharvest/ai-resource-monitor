@@ -4,3 +4,7 @@ dist/
 *.spec
 backup/
 *.bak
+app-profile/
+nul
+start_monitor.*
+README_CONTROL.md
