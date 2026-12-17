@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import urllib.request
+import urllib.parse
 import winreg
 from ctypes import POINTER, Structure, Union, byref, c_double, c_long, c_longlong, c_void_p, c_wchar_p, create_string_buffer, cast, c_ulong, c_size_t
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -127,6 +128,10 @@ QUANT_RE = re.compile(r"(?<![A-Za-z0-9])(I?Q\d(?:_[A-Z0-9]+)*|BF16|F16|F32|MXFP4
 HOST_RE = re.compile(r"^(python|pythonw|node|uv|java|bun|deno)[\d.]*(\.exe)?$")
 MODEL_FILE_RE = re.compile(r"\.(gguf|safetensors|onnx|ckpt)\b", re.I)
 
+# 受保護程序（小寫名稱）：系統關鍵進程，一律拒絕終止；另加 PID 0/4 與監看程式自身
+PROTECTED_NAMES = {"system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe",
+                   "services.exe", "lsass.exe", "msmpeng.exe", "explorer.exe"}
+
 # (kind, 顯示名稱, 程序名稱正則, 命令列正則(只對 python/node 等宿主程序檢查))
 ENGINES = [
     ("llama", "llama.cpp", r"^llama(-server|-cli|-router)?\.exe$|^llama-server", None),
@@ -151,6 +156,56 @@ def http_get(url, t=1.0, text=False):
         return raw if text else json.loads(raw)
     except Exception:
         return None
+
+
+def protected_reason(pid, name=None):
+    """受保護程序檢查：回傳拒绝原因字串；可以終止則回傳 None。"""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return "無效的 PID"
+    if pid in (0, 4):
+        return f"系統核心程序（PID {pid}）不可終止"
+    if pid == os.getpid():
+        return "不可終止監看程式自身"
+    if name is None:
+        try:
+            name = psutil.Process(pid).name()
+        except Exception:
+            return None
+    if (name or "").lower() in PROTECTED_NAMES:
+        return f"受保護的系統程序（{name}）不可終止"
+    return None
+
+
+_VER_CACHE = {}
+
+
+def file_version_info(path):
+    """從 exe 讀公司/描述（pywin32，可選依賴；失敗回空 dict）。"""
+    if not path:
+        return {}
+    if path in _VER_CACHE:
+        return _VER_CACHE[path]
+    out = {}
+    try:
+        import win32api
+        tr = win32api.GetFileVersionInfo(path, r"\VarFileInfo\Translation")
+        if tr:
+            blk = "\\StringFileInfo\\%04x%04x\\" % (tr[0][0], tr[0][1])
+            for src, dst in (("CompanyName", "company"), ("FileDescription", "description")):
+                try:
+                    v = win32api.GetFileVersionInfo(path, blk + src)
+                    if v:
+                        out[dst] = v
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    _VER_CACHE[path] = out
+    if len(_VER_CACHE) > 500:   # 防止快無限制增長
+        _VER_CACHE.pop(next(iter(_VER_CACHE)))
+    return out
 
 
 def parse_cmd_model(cmd):
@@ -209,8 +264,11 @@ class Collector:
         self.sample_no = 0
         self.control_queue = collections.deque(maxlen=20)   # 控制動作佇列
         self.audit = collections.deque(maxlen=50)            # 操作審計日誌
+        self.proc_table = {"ts": 0, "rows": [], "totals": {}, "error": None}  # 程序表（UI「程序」section）
+        self._pobjs = {}          # pid -> (Process, name, create_time)：程序表增量掃描用
+        self._exe_cache = {}      # pid -> exe 路徑（或 None）
         psutil.cpu_percent(None)
-        for fn in (self._smi_loop, self._scan_loop, self._probe_loop, self._loop):
+        for fn in (self._smi_loop, self._scan_loop, self._probe_loop, self._loop, self._proc_table_loop):
             threading.Thread(target=fn, daemon=True).start()
 
     # ── nvidia-smi：溫度 / 功耗 / 時脈 / 風扇 ──
@@ -292,6 +350,131 @@ class Collector:
             self.ports = {k: sorted(v) for k, v in ports.items()}
         except Exception:
             pass
+
+    # ── 程序表掃描（UI「程序」section 用，2 秒一輪增量掃描）──
+    def _proc_table_loop(self):
+        while True:
+            try:
+                self._scan_proc_table()
+            except Exception as e:
+                t = dict(self.proc_table)
+                t["error"] = repr(e)
+                self.proc_table = t
+            time.sleep(2)
+
+    @staticmethod
+    def _mk_pent(p):
+        try:
+            name = p.name()
+        except Exception:
+            name = f"pid {p.pid}"
+        try:
+            ct = p.create_time()
+        except Exception:
+            ct = 0
+        return (p, name, ct)
+
+    def _exe_of(self, pid, p):
+        """exe 路徑（每個 pid 只試一次；無權限/已結束 → None）。"""
+        c = self._exe_cache
+        if pid not in c:
+            try:
+                c[pid] = p.exe()
+            except Exception:
+                c[pid] = None
+        return c[pid]
+
+    def _scan_proc_table(self):
+        rows, seen, objs = [], set(), self._pobjs
+        for p in psutil.process_iter():          # 不帶 attrs：先拿 pid，減少开销
+            pid = p.pid
+            seen.add(pid)
+            ent = objs.get(pid)
+            if ent is None:
+                ent = self._mk_pent(p)
+                objs[pid] = ent
+            p, name, ct = ent
+            try:
+                mi = p.memory_info()
+                cpu = p.cpu_percent(None)
+                st = p.status()
+            except psutil.Error:
+                ent = self._mk_pent(p)           # pid 重用 / 物件失效：重建
+                objs[pid] = ent
+                p, name, ct = ent
+                try:
+                    mi = p.memory_info()
+                    cpu = p.cpu_percent(None)
+                    st = p.status()
+                except Exception:
+                    continue
+            prot = protected_reason(pid, name)
+            rows.append({"pid": pid, "name": name,
+                         "private_bytes": int(mi.private), "ws_bytes": int(mi.rss),
+                         "cpu_percent": round(cpu, 1), "status": st,
+                         "create_time": ct, "path": self._exe_of(pid, p),
+                         "protected": prot is not None, "protect_reason": prot or ""})
+        for k in [k for k in objs if k not in seen]:
+            objs.pop(k, None)
+            self._exe_cache.pop(k, None)
+        rows.sort(key=lambda r: -r["private_bytes"])
+        self.proc_table = {"ts": time.time(), "rows": rows,
+                           "totals": {"count": len(rows),
+                                      "private": sum(r["private_bytes"] for r in rows),
+                                      "ws": sum(r["ws_bytes"] for r in rows)},
+                           "error": None}
+
+    def get_processes(self):
+        return self.proc_table
+
+    def process_detail(self, pid):
+        """單一程序詳情（UI 展開行用）：路徑、公司/描述、父 PID、控制代碼、記憶體分解。"""
+        try:
+            pid = int(pid)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "無效的 PID"}
+        try:
+            p = psutil.Process(pid)
+        except psutil.NoSuchProcess:
+            return {"ok": False, "error": "進程已不存在"}
+        except psutil.AccessDenied:
+            return {"ok": False, "error": "無權限讀取此進程"}
+        except Exception as e:
+            return {"ok": False, "error": repr(e)}
+        d = {"ok": True, "pid": pid}
+        try:
+            d["name"] = p.name()
+        except Exception:
+            d["name"] = f"pid {pid}"
+        d["protected"] = protected_reason(pid, d.get("name"))
+        for attr, key in (("ppid", "ppid"), ("num_handles", "handles"), ("num_threads", "threads")):
+            try:
+                d[key] = getattr(p, attr)()
+            except Exception:
+                d[key] = None
+        try:
+            d["path"] = p.exe()
+        except Exception:
+            d["path"] = None
+        try:
+            d["cmdline"] = " ".join(p.cmdline())[:400]
+        except Exception:
+            d["cmdline"] = None
+        try:
+            d["username"] = p.username()
+        except Exception:
+            d["username"] = None
+        try:
+            m = p.memory_full_info()
+            d["memory"] = {"rss": int(m.rss), "private": int(m.private), "vms": int(m.vms),
+                           "uss": int(getattr(m, "uss", 0) or 0),
+                           "pagefile": int(getattr(m, "pagefile", 0) or 0),
+                           "peak_wset": int(getattr(m, "peak_wset", 0) or 0)}
+        except Exception:
+            d["memory"] = None
+        if d.get("path"):
+            d.update(file_version_info(d["path"]))
+        return d
 
     # ── 探測各引擎的 HTTP API ──
     def _probe_one(self, pid, kind, ports):
@@ -672,15 +855,46 @@ class Collector:
                 ent["result"] = "缺少或無效的 pid"
                 return
             e = engines.get(pid)
-            if not e:
-                ent["result"] = f"PID {pid} 不是已偵測的 AI 引擎，拒絕終止"
-                return
             try:
-                n = self._kill_tree(pid)
-                ent["ok"] = True
-                ent["result"] = f"已終止 {e['engine']} (PID {pid})，共 {n} 個進程，釋放約 {self._vram(e) / 2**30:.1f} GB VRAM"
+                proc = psutil.Process(pid)
+                ent["name"] = proc.name()
             except psutil.NoSuchProcess:
                 ent["result"] = f"進程不存在: PID {pid}"
+                return
+            except Exception:
+                proc, ent["name"] = None, f"pid {pid}"
+            ent["requester"] = str(body.get("requester") or "ui")[:60]
+            prot = protected_reason(pid, ent.get("name"))
+            if prot:
+                ent["result"] = f"拒絕終止：{prot}"
+                return
+            if e:
+                try:
+                    n = self._kill_tree(pid)
+                    ent["ok"] = True
+                    ent["result"] = f"已終止 {e['engine']} (PID {pid})，共 {n} 個進程，釋放約 {self._vram(e) / 2**30:.1f} GB VRAM"
+                except psutil.NoSuchProcess:
+                    ent["result"] = f"進程不存在: PID {pid}"
+            else:
+                # 一般程序：先禮後兵（terminate → 等 2 秒 → kill）
+                if proc is None:
+                    try:
+                        proc = psutil.Process(pid)
+                    except Exception:
+                        ent["result"] = f"無法讀取或終止 PID {pid}"
+                        return
+                try:
+                    proc.terminate()
+                    gone = psutil.wait_procs([proc], timeout=2)
+                    if proc.is_running():
+                        proc.kill()
+                        psutil.wait_procs([proc], timeout=2)
+                    ent["ok"] = True
+                    ent["result"] = f"已終止 {ent.get('name', '')} (PID {pid})"
+                except psutil.NoSuchProcess:
+                    ent["result"] = f"進程不存在: PID {pid}"
+                except psutil.AccessDenied:
+                    ent["result"] = f"無權限終止 PID {pid}（需要管理員權限）"
         elif action == "kill_all":
             if body.get("confirm") is not True:
                 ent["result"] = "需要 confirm=true"
@@ -774,6 +988,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps(self.collector.get_actions()).encode(), "application/json; charset=utf-8")
         elif path == "/api/control/engines":
             self._send(200, json.dumps(self.collector.list_engines()).encode(), "application/json; charset=utf-8")
+        elif path == "/api/control/processes":
+            Handler.last_hit[0] = time.time()
+            self._send(200, json.dumps(self.collector.get_processes()).encode(), "application/json; charset=utf-8")
+        elif path == "/api/control/process_detail":
+            Handler.last_hit[0] = time.time()
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            self._send(200, json.dumps(self.collector.process_detail((qs.get("pid") or [""])[0])).encode(),
+                       "application/json; charset=utf-8")
         elif path == "/api/control/audit":
             Handler.last_hit[0] = time.time()
             self._send(200, json.dumps(list(reversed(self.collector.audit))[-50:]).encode(), "application/json; charset=utf-8")
